@@ -38,4 +38,9 @@ export const runSimulation = async (payload) => {
   return response.data;
 };
 
+export const runExplanation = async () => {
+  const response = await api.post("/explanation/run", {});
+  return response.data;
+};
+
 export default api;

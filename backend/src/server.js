@@ -7,7 +7,6 @@ dotenv.config({
 
 const express = require("express");
 const cors = require("cors");
-
 const connectDatabase = require("./config/database");
 
 const machineRoutes = require("./routes/machineRoutes");
@@ -15,6 +14,7 @@ const orderRoutes = require("./routes/orderRoutes");
 const tariffRoutes = require("./routes/tariffRoutes");
 const optimizationRoutes = require("./routes/optimizationRoutes");
 const simulationRoutes = require("./routes/simulationRoutes");
+const explanationRoutes = require("./routes/explanationRoutes");
 
 const app = express();
 
@@ -35,6 +35,7 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/tariffs", tariffRoutes);
 app.use("/api/optimization", optimizationRoutes);
 app.use("/api/simulation", simulationRoutes);
+app.use("/api/explanation", explanationRoutes);
 
 // Health check
 app.get("/api/health", (req, res) => {
