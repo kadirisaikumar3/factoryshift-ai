@@ -14,6 +14,7 @@ const machineRoutes = require("./routes/machineRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const tariffRoutes = require("./routes/tariffRoutes");
 const optimizationRoutes = require("./routes/optimizationRoutes");
+const simulationRoutes = require("./routes/simulationRoutes");
 
 const app = express();
 
@@ -33,6 +34,7 @@ app.use("/api/machines", machineRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/tariffs", tariffRoutes);
 app.use("/api/optimization", optimizationRoutes);
+app.use("/api/simulation", simulationRoutes);
 
 // Health check
 app.get("/api/health", (req, res) => {
