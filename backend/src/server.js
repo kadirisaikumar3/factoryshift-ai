@@ -7,11 +7,17 @@ dotenv.config({
 
 const express = require("express");
 const cors = require("cors");
+
 const connectDatabase = require("./config/database");
+
+const machineRoutes = require("./routes/machineRoutes");
+const orderRoutes = require("./routes/orderRoutes");
+const tariffRoutes = require("./routes/tariffRoutes");
+const optimizationRoutes = require("./routes/optimizationRoutes");
 
 const app = express();
 
-const PORT = process.env.PORT || 5000;
+const PORT = Number(process.env.PORT) || 5000;
 
 // Middleware
 app.use(
@@ -22,6 +28,12 @@ app.use(
 
 app.use(express.json());
 
+// API routes
+app.use("/api/machines", machineRoutes);
+app.use("/api/orders", orderRoutes);
+app.use("/api/tariffs", tariffRoutes);
+app.use("/api/optimization", optimizationRoutes);
+
 // Health check
 app.get("/api/health", (req, res) => {
   res.status(200).json({
@@ -31,13 +43,36 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+// 404 handler
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "API route not found",
+    path: req.originalUrl,
+  });
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error("Unhandled server error:", err);
+
+  res.status(500).json({
+    success: false,
+    message: "Internal server error",
+  });
+});
+
 // Start server
-const startServer = async () => {
+async function startServer() {
   await connectDatabase();
 
-  app.listen(PORT, () => {
-    console.log(`🚀 FactoryShift AI backend running on port ${PORT}`);
+  app.listen(PORT, function () {
+    console.log("FactoryShift AI backend running on port " + PORT);
   });
-};
+}
 
-startServer();
+startServer().catch(function (error) {
+  console.error("Failed to start FactoryShift AI backend:", error.message);
+
+  process.exit(1);
+});
