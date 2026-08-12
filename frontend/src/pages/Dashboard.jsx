@@ -7,7 +7,21 @@ import {
   TrendingDown,
   Play,
   AlertCircle,
+  BarChart3,
+  Activity,
 } from "lucide-react";
+
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  LineChart,
+  Line,
+} from "recharts";
 
 import {
   getMachines,
@@ -22,6 +36,13 @@ const formatCurrency = (value) => {
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(value || 0);
+};
+
+const formatHour = (hour) => {
+  const numericHour = Number(hour) || 0;
+  const displayHour = numericHour >= 24 ? 24 : numericHour;
+
+  return `${String(displayHour).padStart(2, "0")}:00`;
 };
 
 const Dashboard = () => {
@@ -44,9 +65,7 @@ const Dashboard = () => {
           await Promise.all([getMachines(), getOrders(), getTariffs()]);
 
         setMachines(machinesResponse.data || []);
-
         setOrders(ordersResponse.data || []);
-
         setTariffs(tariffsResponse.data || []);
       } catch (err) {
         console.error(err);
@@ -76,16 +95,69 @@ const Dashboard = () => {
   };
 
   const baseline = optimization?.baselineMetrics;
-
   const optimized = optimization?.optimizedMetrics;
-
   const impact = optimization?.impact;
+
+  const costChartData = optimization
+    ? [
+        {
+          name: "Energy Cost",
+          baseline: baseline?.totalEnergyCost || 0,
+          optimized: optimized?.totalEnergyCost || 0,
+        },
+      ]
+    : [];
+
+  const peakChartData = optimization
+    ? [
+        {
+          name: "Peak Demand",
+          baseline: baseline?.peakDemand || 0,
+          optimized: optimized?.peakDemand || 0,
+        },
+      ]
+    : [];
+
+  const utilizationChartData = machines.map((machine) => {
+    const machineOrders =
+      optimization?.optimizedSchedule?.filter(
+        (item) => item.machineId === machine.machineId,
+      ) || [];
+
+    const usedHours = machineOrders.reduce(
+      (sum, item) => sum + (item.durationHours || 0),
+      0,
+    );
+
+    const utilization =
+      machine.availableHours > 0
+        ? Math.min(100, (usedHours / machine.availableHours) * 100)
+        : 0;
+
+    return {
+      machine: machine.machineId,
+      utilization: Number(utilization.toFixed(2)),
+    };
+  });
+
+  const scheduleChartData =
+    optimization?.optimizedSchedule?.map((item) => ({
+      order: item.orderId,
+      start: item.startHour,
+      end: item.endHour,
+    })) || [];
+
+  const tariffChartData = tariffs.map((tariff) => ({
+    period: `${formatHour(tariff.startHour)}-${formatHour(tariff.endHour)}`,
+    price: tariff.pricePerKwh,
+    peak: tariff.isPeak ? 1 : 0,
+  }));
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">
       <div className="mx-auto max-w-7xl px-6 py-8">
         {/* Header */}
-        <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div className="mb-8 flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div>
             <div className="mb-2 flex items-center gap-3">
               <div className="rounded-xl bg-emerald-500/10 p-3">
@@ -101,7 +173,7 @@ const Dashboard = () => {
               </div>
             </div>
 
-            <p className="mt-4 max-w-2xl text-slate-400">
+            <p className="mt-4 max-w-3xl text-slate-400">
               Optimize production schedules, reduce energy costs, control peak
               demand, and protect production deadlines.
             </p>
@@ -127,7 +199,7 @@ const Dashboard = () => {
           </div>
         )}
 
-        {/* KPI Cards */}
+        {/* Factory KPI Cards */}
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
           <KpiCard
             icon={<Factory size={22} />}
@@ -158,31 +230,31 @@ const Dashboard = () => {
           />
         </div>
 
-        {/* Optimization Results */}
-        <div className="mt-8">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold">Optimization Impact</h2>
+        {/* Optimization Impact */}
+        <section className="mt-10">
+          <div className="mb-4">
+            <h2 className="text-2xl font-bold">Optimization Impact</h2>
 
-              <p className="text-sm text-slate-400">
-                Run the optimizer to compare the conventional and optimized
-                production plan.
-              </p>
-            </div>
+            <p className="mt-1 text-sm text-slate-400">
+              Compare the conventional production plan with FactoryShift's
+              optimized schedule.
+            </p>
           </div>
 
           {!optimization ? (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center">
+            <div className="rounded-2xl border border-slate-800 bg-slate-900 p-10 text-center">
               <TrendingDown
-                size={40}
+                size={44}
                 className="mx-auto mb-4 text-emerald-400"
               />
 
-              <h3 className="text-lg font-semibold">No optimization run yet</h3>
+              <h3 className="text-lg font-semibold">
+                Ready to optimize your factory
+              </h3>
 
               <p className="mx-auto mt-2 max-w-xl text-sm text-slate-400">
                 Click “Run Optimization” to generate an energy-aware production
-                schedule and see measurable operational impact.
+                schedule and measure the operational impact.
               </p>
             </div>
           ) : (
@@ -212,111 +284,331 @@ const Dashboard = () => {
               />
             </div>
           )}
-        </div>
+        </section>
 
-        {/* Before / After */}
+        {/* Baseline vs Optimized */}
         {optimization && (
-          <div className="mt-8 grid gap-6 lg:grid-cols-2">
-            <MetricPanel
-              title="Baseline"
-              metrics={[
-                ["Energy Cost", formatCurrency(baseline?.totalEnergyCost)],
-                ["Peak Demand", `${baseline?.peakDemand || 0} kW`],
-                [
-                  "On-Time Orders",
-                  `${baseline?.onTimeOrders || 0}/${orders.length}`,
-                ],
-                [
-                  "Machine Utilization",
-                  `${baseline?.averageMachineUtilization || 0}%`,
-                ],
-              ]}
-            />
+          <>
+            <section className="mt-8 grid gap-6 lg:grid-cols-2">
+              <MetricPanel
+                title="Baseline"
+                metrics={[
+                  ["Energy Cost", formatCurrency(baseline?.totalEnergyCost)],
+                  ["Peak Demand", `${baseline?.peakDemand || 0} kW`],
+                  ["Peak Hour", formatHour(baseline?.peakHour)],
+                  [
+                    "On-Time Orders",
+                    `${baseline?.onTimeOrders || 0}/${orders.length}`,
+                  ],
+                  [
+                    "Machine Utilization",
+                    `${baseline?.averageMachineUtilization || 0}%`,
+                  ],
+                ]}
+              />
 
-            <MetricPanel
-              title="Optimized"
-              metrics={[
-                ["Energy Cost", formatCurrency(optimized?.totalEnergyCost)],
-                ["Peak Demand", `${optimized?.peakDemand || 0} kW`],
-                [
-                  "On-Time Orders",
-                  `${optimized?.onTimeOrders || 0}/${orders.length}`,
-                ],
-                [
-                  "Machine Utilization",
-                  `${optimized?.averageMachineUtilization || 0}%`,
-                ],
-              ]}
-            />
-          </div>
-        )}
+              <MetricPanel
+                title="Optimized"
+                metrics={[
+                  ["Energy Cost", formatCurrency(optimized?.totalEnergyCost)],
+                  ["Peak Demand", `${optimized?.peakDemand || 0} kW`],
+                  ["Peak Hour", formatHour(optimized?.peakHour)],
+                  [
+                    "On-Time Orders",
+                    `${optimized?.onTimeOrders || 0}/${orders.length}`,
+                  ],
+                  [
+                    "Machine Utilization",
+                    `${optimized?.averageMachineUtilization || 0}%`,
+                  ],
+                ]}
+              />
+            </section>
 
-        {/* Schedule */}
-        {optimization && (
-          <div className="mt-8 rounded-2xl border border-slate-800 bg-slate-900">
-            <div className="border-b border-slate-800 px-6 py-5">
-              <h2 className="text-xl font-semibold">
-                Optimized Production Schedule
-              </h2>
+            {/* Analytics */}
+            <section className="mt-8">
+              <div className="mb-5">
+                <h2 className="text-2xl font-bold">Factory Analytics</h2>
 
-              <p className="mt-1 text-sm text-slate-400">
-                Recommended machine assignments and production windows.
-              </p>
-            </div>
+                <p className="mt-1 text-sm text-slate-400">
+                  Visual analysis of cost, demand, utilization, and scheduling
+                  decisions.
+                </p>
+              </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] text-left">
-                <thead>
-                  <tr className="border-b border-slate-800 text-sm text-slate-400">
-                    <th className="px-6 py-4">Order</th>
-                    <th className="px-6 py-4">Product</th>
-                    <th className="px-6 py-4">Machine</th>
-                    <th className="px-6 py-4">Start</th>
-                    <th className="px-6 py-4">End</th>
-                    <th className="px-6 py-4">Energy Cost</th>
-                    <th className="px-6 py-4">Status</th>
-                  </tr>
-                </thead>
+              <div className="grid gap-6 xl:grid-cols-2">
+                {/* Energy Cost */}
+                <ChartCard
+                  icon={<BarChart3 size={20} />}
+                  title="Energy Cost Comparison"
+                  subtitle="Baseline vs optimized energy cost"
+                >
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={costChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
 
-                <tbody>
-                  {optimization.optimizedSchedule.map((item) => (
-                    <tr
-                      key={item.orderId}
-                      className="border-b border-slate-800/70"
-                    >
-                      <td className="px-6 py-4 font-semibold">
-                        {item.orderId}
-                      </td>
+                      <XAxis dataKey="name" stroke="#94a3b8" />
 
-                      <td className="px-6 py-4 text-slate-300">
-                        {item.product}
-                      </td>
+                      <YAxis stroke="#94a3b8" />
 
-                      <td className="px-6 py-4 text-slate-300">
-                        {item.machineId}
-                      </td>
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          border: "1px solid #334155",
+                          borderRadius: "12px",
+                          color: "#fff",
+                        }}
+                      />
 
-                      <td className="px-6 py-4">
-                        {formatHour(item.startHour)}
-                      </td>
+                      <Bar
+                        dataKey="baseline"
+                        name="Baseline"
+                        fill="#64748b"
+                        radius={[8, 8, 0, 0]}
+                      />
 
-                      <td className="px-6 py-4">{formatHour(item.endHour)}</td>
+                      <Bar
+                        dataKey="optimized"
+                        name="Optimized"
+                        fill="#10b981"
+                        radius={[8, 8, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
 
-                      <td className="px-6 py-4">
-                        {formatCurrency(item.energyCost)}
-                      </td>
+                {/* Peak Demand */}
+                <ChartCard
+                  icon={<Activity size={20} />}
+                  title="Peak Demand Comparison"
+                  subtitle="Maximum simultaneous factory demand"
+                >
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={peakChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
 
-                      <td className="px-6 py-4">
-                        <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-400">
-                          {item.status}
-                        </span>
-                      </td>
+                      <XAxis dataKey="name" stroke="#94a3b8" />
+
+                      <YAxis stroke="#94a3b8" />
+
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          border: "1px solid #334155",
+                          borderRadius: "12px",
+                          color: "#fff",
+                        }}
+                      />
+
+                      <Bar
+                        dataKey="baseline"
+                        name="Baseline"
+                        fill="#64748b"
+                        radius={[8, 8, 0, 0]}
+                      />
+
+                      <Bar
+                        dataKey="optimized"
+                        name="Optimized"
+                        fill="#10b981"
+                        radius={[8, 8, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                {/* Machine Utilization */}
+                <ChartCard
+                  icon={<Factory size={20} />}
+                  title="Machine Utilization"
+                  subtitle="Utilization after optimization"
+                >
+                  <ResponsiveContainer width="100%" height={300}>
+                    <BarChart data={utilizationChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+
+                      <XAxis dataKey="machine" stroke="#94a3b8" />
+
+                      <YAxis domain={[0, 100]} stroke="#94a3b8" />
+
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          border: "1px solid #334155",
+                          borderRadius: "12px",
+                          color: "#fff",
+                        }}
+                      />
+
+                      <Bar
+                        dataKey="utilization"
+                        name="Utilization %"
+                        fill="#10b981"
+                        radius={[8, 8, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                {/* Schedule */}
+                <ChartCard
+                  icon={<Activity size={20} />}
+                  title="Optimized Schedule Timeline"
+                  subtitle={`${orders.length} orders • optimized production sequence`}
+                >
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={scheduleChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+
+                      <XAxis dataKey="order" stroke="#94a3b8" />
+
+                      <YAxis domain={[0, 24]} stroke="#94a3b8" />
+
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          border: "1px solid #334155",
+                          borderRadius: "12px",
+                          color: "#fff",
+                        }}
+                      />
+
+                      <Line
+                        type="monotone"
+                        dataKey="start"
+                        name="Start Hour"
+                        stroke="#38bdf8"
+                        strokeWidth={3}
+                        dot={{ r: 5 }}
+                      />
+
+                      <Line
+                        type="monotone"
+                        dataKey="end"
+                        name="End Hour"
+                        stroke="#10b981"
+                        strokeWidth={3}
+                        dot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                {/* Tariff Timeline */}
+                <ChartCard
+                  icon={<Zap size={20} />}
+                  title="Energy Tariff Profile"
+                  subtitle="Configured electricity price by time window"
+                >
+                  <ResponsiveContainer width="100%" height={300}>
+                    <LineChart data={tariffChartData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+
+                      <XAxis dataKey="period" stroke="#94a3b8" />
+
+                      <YAxis stroke="#94a3b8" />
+
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0f172a",
+                          border: "1px solid #334155",
+                          borderRadius: "12px",
+                          color: "#fff",
+                        }}
+                      />
+
+                      <Line
+                        type="monotone"
+                        dataKey="price"
+                        name="₹ / kWh"
+                        stroke="#f59e0b"
+                        strokeWidth={3}
+                        dot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+              </div>
+            </section>
+
+            {/* Optimized Schedule Table */}
+            <section className="mt-8 rounded-2xl border border-slate-800 bg-slate-900">
+              <div className="border-b border-slate-800 px-6 py-5">
+                <h2 className="text-xl font-semibold">
+                  Optimized Production Schedule
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-400">
+                  Recommended machine assignments and production windows.
+                </p>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[950px] text-left">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-sm text-slate-400">
+                      <th className="px-6 py-4">Order</th>
+
+                      <th className="px-6 py-4">Product</th>
+
+                      <th className="px-6 py-4">Machine</th>
+
+                      <th className="px-6 py-4">Start</th>
+
+                      <th className="px-6 py-4">End</th>
+
+                      <th className="px-6 py-4">Duration</th>
+
+                      <th className="px-6 py-4">Energy Cost</th>
+
+                      <th className="px-6 py-4">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                  </thead>
+
+                  <tbody>
+                    {optimization.optimizedSchedule.map((item) => (
+                      <tr
+                        key={item.orderId}
+                        className="border-b border-slate-800/70"
+                      >
+                        <td className="px-6 py-4 font-semibold">
+                          {item.orderId}
+                        </td>
+
+                        <td className="px-6 py-4 text-slate-300">
+                          {item.product}
+                        </td>
+
+                        <td className="px-6 py-4 text-slate-300">
+                          {item.machineId}
+                        </td>
+
+                        <td className="px-6 py-4">
+                          {formatHour(item.startHour)}
+                        </td>
+
+                        <td className="px-6 py-4">
+                          {formatHour(item.endHour)}
+                        </td>
+
+                        <td className="px-6 py-4">{item.durationHours}h</td>
+
+                        <td className="px-6 py-4">
+                          {formatCurrency(item.energyCost)}
+                        </td>
+
+                        <td className="px-6 py-4">
+                          <span className="rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-400">
+                            {item.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </>
         )}
 
         <div className="mt-8 text-center text-xs text-slate-600">
@@ -382,12 +674,24 @@ const MetricPanel = ({ title, metrics }) => {
   );
 };
 
-const formatHour = (hour) => {
-  const numericHour = Number(hour) || 0;
+const ChartCard = ({ icon, title, subtitle, children }) => {
+  return (
+    <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
+      <div className="flex items-start gap-3">
+        <div className="rounded-xl bg-emerald-500/10 p-2 text-emerald-400">
+          {icon}
+        </div>
 
-  const displayHour = numericHour >= 24 ? 24 : numericHour;
+        <div>
+          <h3 className="text-lg font-semibold">{title}</h3>
 
-  return `${String(displayHour).padStart(2, "0")}:00`;
+          <p className="mt-1 text-sm text-slate-400">{subtitle}</p>
+        </div>
+      </div>
+
+      <div className="mt-5">{children}</div>
+    </div>
+  );
 };
 
 export default Dashboard;
