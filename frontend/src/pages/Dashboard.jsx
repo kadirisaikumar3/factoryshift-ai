@@ -967,164 +967,252 @@ if (simulationData) {
           </div>
 
           {simulation && (
-            <div className="mt-5 rounded-2xl border border-violet-500/20 bg-slate-900 p-6">
-              <div className="mb-5">
-                <h2 className="text-xl font-semibold">Scenario Results</h2>
+  <div className="mt-5 overflow-hidden rounded-2xl border border-violet-500/20 bg-slate-900">
+    {/* Header */}
+    <div className="border-b border-slate-800 bg-slate-950/50 p-6">
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        <div>
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-500/10">
+              <FlaskConical size={20} className="text-violet-400" />
+            </div>
 
-                <p className="mt-1 text-sm text-slate-400">
-                  Compare the current optimized plan with the simulated factory
-                  condition.
+            <div>
+              <h2 className="text-xl font-semibold text-white">
+                Scenario Impact
+              </h2>
+
+              <p className="mt-1 text-sm text-slate-400">
+                Compare the optimized baseline with the simulated factory
+                condition.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="inline-flex w-fit items-center rounded-full border border-violet-500/20 bg-violet-500/10 px-3 py-1.5 text-xs font-medium text-violet-300">
+          {simulation?.scenario?.type === "energy_price"
+            ? `Energy Price · ${
+                simulation?.scenario?.percentage > 0 ? "+" : ""
+              }${simulation?.scenario?.percentage ?? 0}%`
+            : simulation?.scenario?.type === "machine_downtime"
+              ? `Machine Downtime · ${simulation?.scenario?.machineId}`
+              : simulation?.scenario?.type === "machine_maintenance"
+                ? `Maintenance · ${simulation?.scenario?.machineId}`
+                : simulation?.scenario?.type === "demand_change"
+                  ? `Demand Change · ${
+                      simulation?.scenario?.percentage > 0 ? "+" : ""
+                    }${simulation?.scenario?.percentage ?? 0}%`
+                  : "Scenario"}
+        </div>
+      </div>
+    </div>
+
+    {/* Cost comparison */}
+    <div className="p-6">
+      <div className="mb-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Cost Impact
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <ScenarioMetric
+          title="Baseline Cost"
+          value={formatCurrency(
+            simulationBaselineMetrics.totalEnergyCost,
+          )}
+        />
+
+        <ScenarioMetric
+          title="Scenario Cost"
+          value={formatCurrency(
+            simulationScenarioMetrics.totalEnergyCost,
+          )}
+        />
+
+        <ScenarioMetric
+          title="Cost Change"
+          value={
+            simulationImpact.costComparisonValid === false ||
+            simulationImpact.energyCostChange === null
+              ? "N/A"
+              : formatSignedCurrency(
+                  simulationImpact.energyCostChange,
+                )
+          }
+          positive={
+            simulationImpact.costComparisonValid !== false &&
+            Number(simulationImpact.energyCostChange) < 0
+          }
+        />
+      </div>
+
+      {/* Operational impact */}
+      <div className="mt-6 mb-3">
+        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          Operational Impact
+        </p>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <ScenarioMetric
+          title="Orders Affected"
+          value={simulationImpact.ordersAffected ?? 0}
+        />
+
+        <ScenarioMetric
+          title="Baseline Peak"
+          value={`${simulationBaselineMetrics.peakDemand ?? 0} kW`}
+        />
+
+        <ScenarioMetric
+          title="Scenario Peak"
+          value={`${simulationScenarioMetrics.peakDemand ?? 0} kW`}
+        />
+
+        <ScenarioMetric
+          title={
+            simulation?.scenario?.type === "machine_downtime"
+              ? "Blocked Orders"
+              : "Late Order Change"
+          }
+          value={
+            simulation?.scenario?.type === "machine_downtime"
+              ? (simulation?.scenarioResult?.schedule?.filter(
+                  (item) => item.status === "blocked",
+                ).length ?? 0)
+              : (simulationImpact?.lateOrdersChange ?? 0)
+          }
+        />
+      </div>
+
+      {/* Schedule changes */}
+      {Array.isArray(simulation?.scheduleChanges) &&
+        simulation.scheduleChanges.length > 0 && (
+          <div className="mt-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-amber-300">
+                  Schedule Changes
+                </p>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Orders that required reassignment or timing changes.
                 </p>
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                <ScenarioMetric
-                  title="Current Cost"
-                  value={formatCurrency(
-                    simulationBaselineMetrics.totalEnergyCost,
-                  )}
-                />
+              <span className="rounded-full bg-amber-500/10 px-3 py-1 text-sm font-semibold text-amber-300">
+                {simulation.scheduleChanges.length}
+              </span>
+            </div>
+          </div>
+        )}
 
-                <ScenarioMetric
-                  title="Scenario Cost"
-                  value={formatCurrency(
-                    simulationScenarioMetrics.totalEnergyCost,
-                  )}
-                />
-
-                <ScenarioMetric
-                  title="Cost Change"
-                  value={
-                    simulationImpact.costComparisonValid === false ||
-                    simulationImpact.energyCostChange === null
-                      ? "N/A"
-                      : formatSignedCurrency(simulationImpact.energyCostChange)
-                  }
-                  positive={
-                    simulationImpact.costComparisonValid !== false &&
-                    Number(simulationImpact.energyCostChange) < 0
-                  }
-                />
-
-                <ScenarioMetric
-                  title="Orders Affected"
-                  value={simulationImpact.ordersAffected ?? 0}
+      {/* Scenario explanation */}
+      {explanation && (
+        <div className="mt-6 overflow-hidden rounded-2xl border border-emerald-500/20 bg-emerald-500/5">
+          <div className="border-b border-emerald-500/10 bg-emerald-500/5 px-5 py-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10">
+                <FlaskConical
+                  size={18}
+                  className="text-emerald-400"
                 />
               </div>
 
-              <div className="mt-4 grid gap-4 md:grid-cols-3">
-                <ScenarioMetric
-                  title="Current Peak Demand"
-                  value={`${simulationBaselineMetrics.peakDemand ?? 0} kW`}
-                />
+              <div>
+                <h3 className="font-semibold text-white">
+                  {explanation?.title || "Scenario Explanation"}
+                </h3>
 
-                <ScenarioMetric
-                  title="Scenario Peak Demand"
-                  value={`${simulationScenarioMetrics.peakDemand ?? 0} kW`}
-                />
-
-                <ScenarioMetric
-                  title={
-                    simulation?.scenario?.type === "machine_downtime"
-                      ? "Blocked Orders"
-                      : "Late Order Change"
-                  }
-                  value={
-                    simulation?.scenario?.type === "machine_downtime"
-                      ? (simulation?.scenarioResult?.schedule?.filter(
-                          (item) => item.status === "blocked",
-                        ).length ?? 0)
-                      : (simulationImpact?.lateOrdersChange ?? 0)
-                  }
-                />
-              </div>
-
-              <div className="mt-6">
-                <div className="mb-4">
-                  <h3 className="text-lg font-semibold">Schedule Changes</h3>
-                  <p className="mt-1 text-sm text-slate-400">
-                    Orders whose machine, production window, or execution status
-                    changed.
-                  </p>
-                </div>
-
-                {scheduleChanges.length > 0 ? (
-                  <div className="overflow-x-auto rounded-xl border border-slate-800">
-                    <table className="w-full min-w-[850px] text-left">
-                      <thead>
-                        <tr className="border-b border-slate-800 text-sm text-slate-400">
-                          <th className="px-4 py-4">Order</th>
-                          <th className="px-4 py-4">Previous Machine</th>
-                          <th className="px-4 py-4">New Machine</th>
-                          <th className="px-4 py-4">Previous Start</th>
-                          <th className="px-4 py-4">New Start</th>
-                          <th className="px-4 py-4">Status</th>
-                        </tr>
-                      </thead>
-
-                      <tbody>
-                        {scheduleChanges.map((change) => (
-                          <tr
-                            key={change.orderId}
-                            className="border-b border-slate-800/70 last:border-b-0"
-                          >
-                            <td className="px-4 py-4 font-semibold">
-                              {change.orderId}
-                            </td>
-
-                            <td className="px-4 py-4 text-slate-300">
-                              {change.previousMachine || "--"}
-                            </td>
-
-                            <td className="px-4 py-4 text-violet-300">
-                              {change.newMachine || "--"}
-                            </td>
-
-                            <td className="px-4 py-4">
-                              {formatHour(change.previousStartHour)}
-                            </td>
-
-                            <td className="px-4 py-4">
-                              {formatHour(change.newStartHour)}
-                            </td>
-
-                            <td className="px-4 py-4">
-                              <span
-                                className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(
-                                  change.status,
-                                )}`}
-                              >
-                                {change.status || "changed"}
-                              </span>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-slate-800 bg-slate-950 px-4 py-4 text-sm text-slate-400">
-                    No schedule changes were required for this scenario.
-                  </div>
-                )}
-              </div>
-
-              <div className="mt-6">
-                <div className="mb-4">
-                  <h3 className="text-lg font-semibold">
-                    Simulated Production Schedule
-                  </h3>
-
-                  <p className="mt-1 text-sm text-slate-400">
-                    Production plan after applying the selected factory
-                    scenario.
-                  </p>
-                </div>
-
-                <ScheduleTable schedule={simulatedSchedule} />
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Decision impact generated from the simulated scenario.
+                </p>
               </div>
             </div>
-          )}
+          </div>
+
+          <div className="p-5">
+            {explanation?.summary && (
+              <p className="text-sm leading-6 text-slate-300">
+                {explanation.summary}
+              </p>
+            )}
+
+            {Array.isArray(explanation?.explanations) &&
+              explanation.explanations.length > 0 && (
+                <div className="mt-4 space-y-3">
+                  {explanation.explanations.map((item, index) => (
+                    <div
+                      key={index}
+                      className="flex gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-3"
+                    >
+                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+
+                      <p className="text-sm leading-6 text-slate-300">
+                        {item}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+            {explanation?.metrics && (
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <p className="text-xs text-slate-500">
+                    Baseline Energy Cost
+                  </p>
+
+                  <p className="mt-1 font-semibold text-white">
+                    {formatCurrency(
+                      explanation.metrics.baselineEnergyCost,
+                    )}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <p className="text-xs text-slate-500">
+                    Scenario Energy Cost
+                  </p>
+
+                  <p className="mt-1 font-semibold text-white">
+                    {formatCurrency(
+                      explanation.metrics.scenarioEnergyCost,
+                    )}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <p className="text-xs text-slate-500">
+                    Energy Cost Change
+                  </p>
+
+                  <p className="mt-1 font-semibold text-white">
+                    {formatSignedCurrency(
+                      explanation.metrics.energyCostChange,
+                    )}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-4">
+                  <p className="text-xs text-slate-500">
+                    Orders Affected
+                  </p>
+
+                  <p className="mt-1 font-semibold text-white">
+                    {explanation.metrics.ordersAffected ?? 0}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  </div>
+)}
         </section>
 
         {optimization && (
