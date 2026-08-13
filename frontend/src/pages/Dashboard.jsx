@@ -193,8 +193,9 @@ const Dashboard = () => {
   };
 
   const handleSimulation = async () => {
-    setError("");
-    setSimulation(null);
+  setError("");
+  setSimulation(null);
+  setExplanation(null);
 
     // Validate common scenario-specific inputs BEFORE starting simulation
     if (
@@ -388,12 +389,27 @@ if (simulationData) {
     };
 
     try {
-      setSimulating(true);
+  setSimulating(true);
 
-      const response = await runSimulation(payload);
+  const response = await runSimulation(payload);
+  const simulationData = response?.data || null;
 
-      setSimulation(response?.data || null);
-    } catch (err) {
+  setSimulation(simulationData);
+
+  if (simulationData) {
+    try {
+      const explanationResponse =
+        await runScenarioExplanation(simulationData);
+
+      setExplanation(explanationResponse?.data || null);
+    } catch (explanationError) {
+      console.warn(
+        "Scenario explanation API failed:",
+        explanationError,
+      );
+    }
+  }
+} catch (err) {
       console.error("Simulation error:", err);
 
       const message =
@@ -762,10 +778,11 @@ if (simulationData) {
                   id="simulation-type"
                   value={simulationType}
                   onChange={(event) => {
-                    setSimulationType(event.target.value);
-                    setSimulation(null);
-                    setError("");
-                  }}
+  setSimulationType(event.target.value);
+  setSimulation(null);
+  setExplanation(null);
+  setError("");
+}}
                   className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
                 >
                   <option value="energy_price">Energy Price Change</option>
@@ -847,9 +864,10 @@ if (simulationData) {
                       id="machine-select"
                       value={selectedMachineId}
                       onChange={(event) => {
-                        setSelectedMachineId(event.target.value);
-                        setSimulation(null);
-                      }}
+  setSelectedMachineId(event.target.value);
+  setSimulation(null);
+  setExplanation(null);
+}}
                       className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
                     >
                       {machines.map((machine) => (
