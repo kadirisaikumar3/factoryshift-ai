@@ -1,6 +1,9 @@
 const { getFactoryData } = require("../services/factoryDataService");
 const { runOptimization } = require("../services/optimizer");
-const { explainOptimization } = require("../services/explanationService");
+const {
+  explainOptimization,
+  explainScenario,
+} = require("../services/explanationService");
 
 const runExplanation = (req, res) => {
   try {
@@ -16,20 +19,44 @@ const runExplanation = (req, res) => {
       optimizationResult,
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: explanation,
     });
   } catch (error) {
     console.error("Explanation API error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message || "Failed to generate explanation.",
     });
   }
 };
 
+const runScenarioExplanation = (req, res) => {
+  try {
+    const simulationResult = req.body;
+
+    const explanation = explainScenario({
+      simulationResult,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: explanation,
+    });
+  } catch (error) {
+    console.error("Scenario explanation API error:", error);
+
+    return res.status(400).json({
+      success: false,
+      message:
+        error.message || "Failed to generate scenario explanation.",
+    });
+  }
+};
+
 module.exports = {
   runExplanation,
+  runScenarioExplanation,
 };

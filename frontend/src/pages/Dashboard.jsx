@@ -19,6 +19,7 @@ import {
   runOptimization,
   runSimulation,
   runExplanation,
+  runScenarioExplanation,
 } from "../services/api";
 
 const formatCurrency = (value) => {
@@ -245,7 +246,23 @@ const Dashboard = () => {
 
         const response = await runSimulation(payload);
 
-        setSimulation(response?.data || null);
+const simulationData = response?.data || null;
+
+setSimulation(simulationData);
+
+if (simulationData) {
+  try {
+    const explanationResponse =
+      await runScenarioExplanation(simulationData);
+
+    setExplanation(explanationResponse?.data || null);
+  } catch (explanationError) {
+    console.warn(
+      "Scenario explanation API failed:",
+      explanationError,
+    );
+  }
+}
       } catch (err) {
         console.error("Simulation error:", err);
 
@@ -330,7 +347,23 @@ const Dashboard = () => {
 
         const response = await runSimulation(payload);
 
-        setSimulation(response?.data || null);
+const simulationData = response?.data || null;
+
+setSimulation(simulationData);
+
+if (simulationData) {
+  try {
+    const explanationResponse =
+      await runScenarioExplanation(simulationData);
+
+    setExplanation(explanationResponse?.data || null);
+  } catch (explanationError) {
+    console.warn(
+      "Scenario explanation API failed:",
+      explanationError,
+    );
+  }
+}
       } catch (err) {
         console.error("Simulation error:", err);
 
@@ -634,22 +667,77 @@ const Dashboard = () => {
               </div>
 
               {explanation && (
-                <div className="mt-5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6">
-                  <div className="mb-3 flex items-center gap-3">
-                    <FlaskConical size={20} className="text-emerald-400" />
-                    <h3 className="text-lg font-semibold">
-                      AI Decision Explanation
-                    </h3>
-                  </div>
+  <div className="mt-5 rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6">
+    <div className="mb-3 flex items-center gap-3">
+      <FlaskConical size={20} className="text-emerald-400" />
 
-                  <p className="whitespace-pre-wrap text-sm leading-6 text-slate-300">
-                    {explanation?.explanation ||
-                      explanation?.message ||
-                      explanation?.text ||
-                      "Optimization explanation generated successfully."}
-                  </p>
-                </div>
-              )}
+      <h3 className="text-lg font-semibold">
+        {explanation?.title || "AI Decision Explanation"}
+      </h3>
+    </div>
+
+    {explanation?.summary && (
+      <p className="mb-4 text-sm leading-6 text-slate-300">
+        {explanation.summary}
+      </p>
+    )}
+
+    {Array.isArray(explanation?.explanations) &&
+      explanation.explanations.length > 0 && (
+        <ul className="space-y-3">
+          {explanation.explanations.map((item, index) => (
+            <li
+              key={index}
+              className="flex gap-3 text-sm leading-6 text-slate-300"
+            >
+              <span className="mt-2 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+              <span>{item}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+    {explanation?.metrics && (
+      <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl bg-slate-950/70 p-4">
+          <p className="text-xs text-slate-500">
+            Baseline Energy Cost
+          </p>
+          <p className="mt-1 font-semibold text-white">
+            {formatCurrency(explanation.metrics.baselineEnergyCost)}
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-slate-950/70 p-4">
+          <p className="text-xs text-slate-500">
+            Scenario Energy Cost
+          </p>
+          <p className="mt-1 font-semibold text-white">
+            {formatCurrency(explanation.metrics.scenarioEnergyCost)}
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-slate-950/70 p-4">
+          <p className="text-xs text-slate-500">
+            Energy Cost Change
+          </p>
+          <p className="mt-1 font-semibold text-white">
+            {formatCurrency(explanation.metrics.energyCostChange)}
+          </p>
+        </div>
+
+        <div className="rounded-xl bg-slate-950/70 p-4">
+          <p className="text-xs text-slate-500">
+            Orders Affected
+          </p>
+          <p className="mt-1 font-semibold text-white">
+            {explanation.metrics.ordersAffected ?? 0}
+          </p>
+        </div>
+      </div>
+    )}
+  </div>
+)}
             </>
           )}
         </section>

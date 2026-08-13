@@ -43,4 +43,13 @@ export const runExplanation = async () => {
   return response.data;
 };
 
+export const runScenarioExplanation = async (simulationResult) => {
+  const response = await api.post(
+    "/explanation/scenario",
+    simulationResult,
+  );
+
+  return response.data;
+};
+
 export default api;
