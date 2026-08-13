@@ -115,7 +115,10 @@ const Dashboard = () => {
 
   const [simulationType, setSimulationType] = useState("energy_price");
   const [energyPercentage, setEnergyPercentage] = useState(25);
+  const [demandPercentage, setDemandPercentage] = useState(25);
   const [selectedMachineId, setSelectedMachineId] = useState("PRESS-01");
+  const [maintenanceStartHour, setMaintenanceStartHour] = useState(14);
+  const [maintenanceDurationHours, setMaintenanceDurationHours] = useState(4);
 
   const [error, setError] = useState("");
 
@@ -189,42 +192,176 @@ const Dashboard = () => {
   };
 
   const handleSimulation = async () => {
+    setError("");
+    setSimulation(null);
+
+    // Validate common scenario-specific inputs BEFORE starting simulation
+    if (
+      simulationType === "energy_price" ||
+      simulationType === "demand_change"
+    ) {
+      const rawValue =
+        simulationType === "energy_price" ? energyPercentage : demandPercentage;
+
+      // Reject empty input
+      if (rawValue === "" || rawValue === null || rawValue === undefined) {
+        setError(
+          simulationType === "energy_price"
+            ? "Enter a valid energy price percentage."
+            : "Enter a valid demand change percentage.",
+        );
+        return;
+      }
+
+      const percentage = Number(rawValue);
+
+      // Reject NaN, Infinity and invalid values
+      if (!Number.isFinite(percentage)) {
+        setError(
+          simulationType === "energy_price"
+            ? "Enter a valid energy price percentage."
+            : "Enter a valid demand change percentage.",
+        );
+        return;
+      }
+
+      // Enforce the same range as the input
+      if (percentage < -90 || percentage > 500) {
+        setError(
+          simulationType === "energy_price"
+            ? "Energy price percentage must be between -90 and 500."
+            : "Demand change percentage must be between -90 and 500.",
+        );
+        return;
+      }
+
+      const payload = {
+        type: simulationType,
+        percentage,
+      };
+
+      try {
+        setSimulating(true);
+
+        const response = await runSimulation(payload);
+
+        setSimulation(response?.data || null);
+      } catch (err) {
+        console.error("Simulation error:", err);
+
+        const message =
+          err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          err?.message ||
+          "Simulation failed. Please try again.";
+
+        setError(message);
+      } finally {
+        setSimulating(false);
+      }
+
+      return;
+    }
+
+    // Machine scenarios
+    if (!selectedMachineId) {
+      setError(
+        simulationType === "machine_maintenance"
+          ? "Select a machine for the maintenance scenario."
+          : "Select a machine for the downtime scenario.",
+      );
+      return;
+    }
+
+    if (simulationType === "machine_maintenance") {
+      if (
+        maintenanceStartHour === "" ||
+        maintenanceStartHour === null ||
+        maintenanceStartHour === undefined
+      ) {
+        setError("Maintenance start hour must be between 0 and 24.");
+        return;
+      }
+
+      if (
+        maintenanceDurationHours === "" ||
+        maintenanceDurationHours === null ||
+        maintenanceDurationHours === undefined
+      ) {
+        setError("Maintenance duration must be greater than 0 hours.");
+        return;
+      }
+
+      const startHour = Number(maintenanceStartHour);
+      const durationHours = Number(maintenanceDurationHours);
+
+      if (!Number.isFinite(startHour) || startHour < 0 || startHour > 24) {
+        setError(
+          "Maintenance start hour must be a valid number between 0 and 24.",
+        );
+        return;
+      }
+
+      if (
+        !Number.isFinite(durationHours) ||
+        durationHours <= 0 ||
+        durationHours > 24
+      ) {
+        setError(
+          "Maintenance duration must be greater than 0 and at most 24 hours.",
+        );
+        return;
+      }
+
+      if (startHour + durationHours > 24) {
+        setError("Maintenance must finish by 24:00.");
+        return;
+      }
+
+      const payload = {
+        type: "machine_maintenance",
+        machineId: selectedMachineId,
+        maintenanceStartHour: startHour,
+        maintenanceDurationHours: durationHours,
+      };
+
+      try {
+        setSimulating(true);
+
+        const response = await runSimulation(payload);
+
+        setSimulation(response?.data || null);
+      } catch (err) {
+        console.error("Simulation error:", err);
+
+        const message =
+          err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          err?.message ||
+          "Simulation failed. Please try again.";
+
+        setError(message);
+      } finally {
+        setSimulating(false);
+      }
+
+      return;
+    }
+
+    // Machine downtime
+    const payload = {
+      type: "machine_downtime",
+      machineId: selectedMachineId,
+    };
+
     try {
       setSimulating(true);
-      setError("");
-      setSimulation(null);
-
-      let payload;
-
-      if (simulationType === "energy_price") {
-        const percentage = Number(energyPercentage);
-
-        if (!Number.isFinite(percentage)) {
-          setError("Enter a valid energy price percentage.");
-          return;
-        }
-
-        payload = {
-          type: "energy_price",
-          percentage,
-        };
-      } else {
-        if (!selectedMachineId) {
-          setError("Select a machine for the downtime scenario.");
-          return;
-        }
-
-        payload = {
-          type: "machine_downtime",
-          machineId: selectedMachineId,
-        };
-      }
 
       const response = await runSimulation(payload);
 
       setSimulation(response?.data || null);
     } catch (err) {
-      console.error(err);
+      console.error("Simulation error:", err);
 
       const message =
         err?.response?.data?.message ||
@@ -408,13 +545,11 @@ const Dashboard = () => {
                   value={formatCurrency(optimizationMetrics.totalEnergyCost)}
                   accent
                 />
-
                 <MetricCard
                   title="Cost Saving"
                   value={formatSignedCurrency(
-                    optimizationImpact.energyCostSaving ??
-                      optimizationImpact.energyCostChange ??
-                      0,
+                    Number(baselineMetrics.totalEnergyCost ?? 0) -
+                      Number(optimizationMetrics.totalEnergyCost ?? 0),
                   )}
                   accent
                 />
@@ -526,7 +661,7 @@ const Dashboard = () => {
           />
 
           <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-            <div className="grid gap-5 lg:grid-cols-[1fr_1fr_auto] lg:items-end">
+            <div className="grid gap-5 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] lg:items-end">
               <div>
                 <label
                   htmlFor="simulation-type"
@@ -547,6 +682,10 @@ const Dashboard = () => {
                 >
                   <option value="energy_price">Energy Price Change</option>
                   <option value="machine_downtime">Machine Downtime</option>
+                  <option value="machine_maintenance">
+                    Machine Maintenance
+                  </option>
+                  <option value="demand_change">Demand Change</option>
                 </select>
               </div>
 
@@ -561,13 +700,14 @@ const Dashboard = () => {
 
                   <input
                     id="energy-percentage"
-                    type="number"
-                    min="-90"
-                    max="500"
+                    type="text"
+                    inputMode="decimal"
                     value={energyPercentage}
-                    onChange={(event) =>
-                      setEnergyPercentage(event.target.value)
-                    }
+                    onChange={(event) => {
+                      setEnergyPercentage(event.target.value);
+                      setSimulation(null);
+                      setError("");
+                    }}
                     className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
                     placeholder="25"
                   />
@@ -576,38 +716,136 @@ const Dashboard = () => {
                     Example: 25 means electricity prices increase by 25%.
                   </p>
                 </div>
-              ) : (
+              ) : simulationType === "demand_change" ? (
                 <div>
                   <label
-                    htmlFor="machine-select"
+                    htmlFor="demand-percentage"
                     className="mb-2 block text-sm font-medium"
                   >
-                    Machine
+                    Demand Change (%)
                   </label>
 
-                  <select
-                    id="machine-select"
-                    value={selectedMachineId}
-                    onChange={(event) => {
-                      setSelectedMachineId(event.target.value);
-                      setSimulation(null);
-                    }}
-                    className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
-                  >
-                    {machines.map((machine) => (
-                      <option key={machine.machineId} value={machine.machineId}>
-                        {machine.machineId}
-                        {machine.name || machine.machineName
-                          ? ` — ${machine.name || machine.machineName}`
-                          : ""}
-                      </option>
-                    ))}
-                  </select>
+                  <input
+  id="demand-percentage"
+  type="number"
+  min="-90"
+  max="500"
+  step="1"
+  value={demandPercentage}
+  onChange={(event) => {
+    setDemandPercentage(event.target.value);
+    setSimulation(null);
+    setError("");
+  }}
+  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
+  placeholder="25"
+/>
 
                   <p className="mt-2 text-xs text-slate-500">
-                    The selected machine will be unavailable.
+                    Example: 25 means production demand increases by 25%.
                   </p>
                 </div>
+              ) : (
+                <>
+                  <div>
+                    <label
+                      htmlFor="machine-select"
+                      className="mb-2 block text-sm font-medium"
+                    >
+                      Machine
+                    </label>
+
+                    <select
+                      id="machine-select"
+                      value={selectedMachineId}
+                      onChange={(event) => {
+                        setSelectedMachineId(event.target.value);
+                        setSimulation(null);
+                      }}
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
+                    >
+                      {machines.map((machine) => (
+                        <option
+                          key={machine.machineId}
+                          value={machine.machineId}
+                        >
+                          {machine.machineId}
+                          {machine.name || machine.machineName
+                            ? ` — ${machine.name || machine.machineName}`
+                            : ""}
+                        </option>
+                      ))}
+                    </select>
+
+                    <p className="mt-2 text-xs text-slate-500">
+                      {simulationType === "machine_maintenance"
+                        ? "The selected machine will be unavailable for planned maintenance."
+                        : "The selected machine will be unavailable because of downtime."}
+                    </p>
+                  </div>
+
+                  {simulationType === "machine_maintenance" && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="maintenance-start-hour"
+                          className="mb-2 block text-sm font-medium"
+                        >
+                          Maintenance Start
+                        </label>
+
+                        <input
+  id="maintenance-start-hour"
+  type="number"
+  min="0"
+  max="24"
+  step="1"
+  value={maintenanceStartHour}
+  onChange={(event) => {
+    setMaintenanceStartHour(event.target.value);
+    setSimulation(null);
+    setError("");
+  }}
+  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
+  placeholder="14"
+/>
+
+                        <p className="mt-2 text-xs text-slate-500">
+                          Example: 14 means maintenance starts at 14:00.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="maintenance-duration"
+                          className="mb-2 block text-sm font-medium"
+                        >
+                          Duration (hours)
+                        </label>
+
+                        <input
+  id="maintenance-duration"
+  type="number"
+  min="0.5"
+  max="24"
+  step="0.5"
+  value={maintenanceDurationHours}
+  onChange={(event) => {
+    setMaintenanceDurationHours(event.target.value);
+    setSimulation(null);
+    setError("");
+  }}
+  className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-white outline-none focus:border-emerald-400"
+  placeholder="4"
+/>
+
+                        <p className="mt-2 text-xs text-slate-500">
+                          Example: 4 means a 4-hour maintenance window.
+                        </p>
+                      </div>
+                    </>
+                  )}
+                </>
               )}
 
               <button
@@ -680,19 +918,19 @@ const Dashboard = () => {
                 />
 
                 <ScenarioMetric
-  title={
-    simulation?.scenario?.type === "machine_downtime"
-      ? "Blocked Orders"
-      : "Late Order Change"
-  }
-  value={
-    simulation?.scenario?.type === "machine_downtime"
-      ? simulation?.scenarioResult?.schedule?.filter(
-          (item) => item.status === "blocked",
-        ).length ?? 0
-      : simulationImpact?.lateOrdersChange ?? 0
-  }
-/>
+                  title={
+                    simulation?.scenario?.type === "machine_downtime"
+                      ? "Blocked Orders"
+                      : "Late Order Change"
+                  }
+                  value={
+                    simulation?.scenario?.type === "machine_downtime"
+                      ? (simulation?.scenarioResult?.schedule?.filter(
+                          (item) => item.status === "blocked",
+                        ).length ?? 0)
+                      : (simulationImpact?.lateOrdersChange ?? 0)
+                  }
+                />
               </div>
 
               <div className="mt-6">

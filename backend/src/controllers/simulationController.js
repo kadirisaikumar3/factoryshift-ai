@@ -2,12 +2,20 @@ const { runSimulation } = require("../services/simulationService");
 
 const runFactorySimulation = (req, res) => {
   try {
-    const { type, percentage, machineId } = req.body;
+    const {
+      type,
+      percentage,
+      machineId,
+      maintenanceStartHour,
+      maintenanceDurationHours,
+    } = req.body;
 
     const result = runSimulation({
       type,
       percentage,
       machineId,
+      maintenanceStartHour,
+      maintenanceDurationHours,
     });
 
     return res.status(200).json({

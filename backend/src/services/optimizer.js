@@ -25,9 +25,89 @@ const getMachineEndHour = (machine) => {
   );
 };
 
+/*
+ * Check whether a production window overlaps
+ * a machine maintenance window.
+ *
+ * Example:
+ *
+ * Maintenance: 14:00 - 18:00
+ *
+ * 13:00 - 15:00  -> overlap
+ * 14:00 - 18:00  -> overlap
+ * 16:00 - 20:00  -> overlap
+ * 18:00 - 21:00  -> no overlap
+ */
+const overlapsMaintenance = (
+  machine,
+  startHour,
+  endHour,
+) => {
+  if (
+    typeof machine.maintenanceStartHour !== "number" ||
+    typeof machine.maintenanceEndHour !== "number"
+  ) {
+    return false;
+  }
+
+  return (
+    startHour < machine.maintenanceEndHour &&
+    endHour > machine.maintenanceStartHour
+  );
+};
+
+/*
+ * Calculate effective production hours for a machine.
+ *
+ * Normal machine:
+ * availableHours remains unchanged.
+ *
+ * Machine with maintenance:
+ * maintenance hours are removed from usable capacity.
+ */
+const getEffectiveAvailableHours = (machine) => {
+  const originalHours = Math.max(
+    0,
+    Number(machine.availableHours) || 0,
+  );
+
+  if (
+    typeof machine.maintenanceStartHour !== "number" ||
+    typeof machine.maintenanceEndHour !== "number"
+  ) {
+    return originalHours;
+  }
+
+  const machineStartHour = SLOT_START_HOUR;
+  const machineEndHour = getMachineEndHour(machine);
+
+  const maintenanceStart = Math.max(
+    machineStartHour,
+    machine.maintenanceStartHour,
+  );
+
+  const maintenanceEnd = Math.min(
+    machineEndHour,
+    machine.maintenanceEndHour,
+  );
+
+  const maintenanceHours = Math.max(
+    0,
+    maintenanceEnd - maintenanceStart,
+  );
+
+  return Math.max(
+    0,
+    originalHours - maintenanceHours,
+  );
+};
+
 const getTariffForHour = (hour, tariffs) => {
   const tariff = tariffs.find((item) => {
-    return hour >= item.startHour && hour < item.endHour;
+    return (
+      hour >= item.startHour &&
+      hour < item.endHour
+    );
   });
 
   return (
@@ -52,16 +132,25 @@ const calculateEnergyCost = ({
     hour < Math.ceil(endHour);
     hour += 1
   ) {
-    const segmentStart = Math.max(startHour, hour);
-    const segmentEnd = Math.min(endHour, hour + 1);
+    const segmentStart = Math.max(
+      startHour,
+      hour,
+    );
 
-    const duration = segmentEnd - segmentStart;
+    const segmentEnd = Math.min(
+      endHour,
+      hour + 1,
+    );
+
+    const duration =
+      segmentEnd - segmentStart;
 
     if (duration <= 0) {
       continue;
     }
 
-    const tariff = getTariffForHour(hour, tariffs);
+    const tariff =
+      getTariffForHour(hour, tariffs);
 
     totalCost +=
       machine.powerConsumptionKw *
@@ -69,10 +158,15 @@ const calculateEnergyCost = ({
       tariff.pricePerKwh;
   }
 
-  return Number(totalCost.toFixed(2));
+  return Number(
+    totalCost.toFixed(2),
+  );
 };
 
-const isCompatibleMachine = (order, machine) => {
+const isCompatibleMachine = (
+  order,
+  machine,
+) => {
   if (!order.preferredMachineType) {
     return true;
   }
@@ -88,7 +182,8 @@ const isCompatibleMachine = (order, machine) => {
 };
 
 const getOrderUrgency = (order) => {
-  const priority = PRIORITY_WEIGHT[order.priority] || 1;
+  const priority =
+    PRIORITY_WEIGHT[order.priority] || 1;
 
   const deadline =
     typeof order.deadlineHour === "number"
@@ -101,7 +196,10 @@ const getOrderUrgency = (order) => {
     1,
   );
 
-  return priority * 10 + urgency * 10;
+  return (
+    priority * 10 +
+    urgency * 10
+  );
 };
 
 const calculatePeakDemand = ({
@@ -123,13 +221,16 @@ const calculatePeakDemand = ({
         item.startHour <= hour &&
         item.endHour > hour
       ) {
-        const machine = machines.find(
-          (candidate) =>
-            candidate.machineId === item.machineId,
-        );
+        const machine =
+          machines.find(
+            (candidate) =>
+              candidate.machineId ===
+              item.machineId,
+          );
 
         if (machine) {
-          load += machine.powerConsumptionKw;
+          load +=
+            machine.powerConsumptionKw;
         }
       }
     }
@@ -141,7 +242,9 @@ const calculatePeakDemand = ({
   }
 
   return {
-    peakDemand: Number(peakDemand.toFixed(2)),
+    peakDemand: Number(
+      peakDemand.toFixed(2),
+    ),
     peakHour,
   };
 };
@@ -154,37 +257,55 @@ const calculateUtilization = ({
     return 0;
   }
 
-  const hoursByMachine = schedule.reduce(
-    (result, item) => {
-      result[item.machineId] =
-        (result[item.machineId] || 0) +
-        item.durationHours;
+  const hoursByMachine =
+    schedule.reduce(
+      (result, item) => {
+        if (!item.machineId) {
+          return result;
+        }
 
-      return result;
-    },
-    {},
-  );
+        result[item.machineId] =
+          (result[item.machineId] || 0) +
+          (item.durationHours || 0);
+
+        return result;
+      },
+      {},
+    );
 
   const total = machines.reduce(
     (sum, machine) => {
       const used =
-        hoursByMachine[machine.machineId] || 0;
+        hoursByMachine[
+          machine.machineId
+        ] || 0;
+
+      const effectiveHours =
+        getEffectiveAvailableHours(
+          machine,
+        );
 
       const utilization =
-        machine.availableHours > 0
-          ? (used / machine.availableHours) * 100
+        effectiveHours > 0
+          ? (used / effectiveHours) * 100
           : 0;
 
       return (
         sum +
-        clamp(utilization, 0, 100)
+        clamp(
+          utilization,
+          0,
+          100,
+        )
       );
     },
     0,
   );
 
   return Number(
-    (total / machines.length).toFixed(2),
+    (
+      total / machines.length
+    ).toFixed(2),
   );
 };
 
@@ -193,20 +314,24 @@ const calculateMetrics = ({
   machines,
   tariffs,
 }) => {
-  const totalEnergyCost = schedule.reduce(
-    (sum, item) =>
-      sum + item.energyCost,
-    0,
-  );
+  const totalEnergyCost =
+    schedule.reduce(
+      (sum, item) =>
+        sum + (item.energyCost || 0),
+      0,
+    );
 
-  const lateOrders = schedule.filter(
-    (item) => item.status === "late",
-  ).length;
+  const lateOrders =
+    schedule.filter(
+      (item) =>
+        item.status === "late",
+    ).length;
 
-  const peak = calculatePeakDemand({
-    schedule,
-    machines,
-  });
+  const peak =
+    calculatePeakDemand({
+      schedule,
+      machines,
+    });
 
   return {
     totalEnergyCost: Number(
@@ -218,9 +343,11 @@ const calculateMetrics = ({
     onTimeOrders:
       schedule.length - lateOrders,
 
-    peakDemand: peak.peakDemand,
+    peakDemand:
+      peak.peakDemand,
 
-    peakHour: peak.peakHour,
+    peakHour:
+      peak.peakHour,
 
     averageMachineUtilization:
       calculateUtilization({
@@ -234,11 +361,10 @@ const calculateMetrics = ({
  * Creates the conventional baseline schedule.
  *
  * IMPORTANT:
- * During a machine-downtime simulation,
- * a preferred machine type may no longer exist.
+ * This remains intentionally simple.
  *
- * In that case we use the available machines
- * instead of throwing an error.
+ * The actual optimized schedule is where
+ * maintenance constraints are enforced.
  */
 const createBaselineSchedule = ({
   machines,
@@ -260,39 +386,37 @@ const createBaselineSchedule = ({
   const nextAvailable = {};
 
   for (const machine of machines) {
-    nextAvailable[machine.machineId] =
-      SLOT_START_HOUR;
+    nextAvailable[
+      machine.machineId
+    ] = SLOT_START_HOUR;
   }
 
   const schedule = [];
 
   for (const order of orders) {
     const compatibleMachines =
-      machines.filter((machine) =>
-        isCompatibleMachine(
-          order,
-          machine,
-        ),
+      machines.filter(
+        (machine) =>
+          isCompatibleMachine(
+            order,
+            machine,
+          ),
       );
 
     /*
      * Normal case:
-     * Use machines matching the order's
-     * preferred machine type.
+     * Use compatible machines.
      *
      * Downtime case:
      * If no compatible machine exists,
-     * allow an alternative available machine.
+     * use available machines so that
+     * the baseline remains calculable.
      */
     const candidateMachines =
       compatibleMachines.length > 0
         ? compatibleMachines
         : machines;
 
-    /*
-     * Choose the first candidate for the
-     * conventional baseline schedule.
-     */
     const machine =
       candidateMachines[0];
 
@@ -303,33 +427,44 @@ const createBaselineSchedule = ({
     }
 
     const startHour =
-      nextAvailable[machine.machineId];
+      nextAvailable[
+        machine.machineId
+      ];
 
     const endHour =
       startHour +
       order.processingTimeHours;
 
     const machineEnd =
-      getMachineEndHour(machine);
+      getMachineEndHour(
+        machine,
+      );
 
-    const availabilityMiss = Math.max(
-      0,
-      endHour - machineEnd,
-    );
+    const availabilityMiss =
+      Math.max(
+        0,
+        endHour - machineEnd,
+      );
 
-    const deadlineMiss = Math.max(
-      0,
-      endHour - order.deadlineHour,
-    );
+    const deadlineMiss =
+      Math.max(
+        0,
+        endHour -
+          order.deadlineHour,
+      );
 
     schedule.push({
-      orderId: order.orderId,
+      orderId:
+        order.orderId,
 
-      product: order.product,
+      product:
+        order.product,
 
-      machineId: machine.machineId,
+      machineId:
+        machine.machineId,
 
-      machineName: machine.name,
+      machineName:
+        machine.name,
 
       startHour,
 
@@ -338,7 +473,8 @@ const createBaselineSchedule = ({
       durationHours:
         order.processingTimeHours,
 
-      priority: order.priority,
+      priority:
+        order.priority,
 
       deadlineHour:
         order.deadlineHour,
@@ -351,10 +487,11 @@ const createBaselineSchedule = ({
           tariffs,
         }),
 
-      deadlineMiss: Math.max(
-        availabilityMiss,
-        deadlineMiss,
-      ),
+      deadlineMiss:
+        Math.max(
+          availabilityMiss,
+          deadlineMiss,
+        ),
 
       status:
         availabilityMiss === 0 &&
@@ -363,8 +500,9 @@ const createBaselineSchedule = ({
           : "late",
     });
 
-    nextAvailable[machine.machineId] =
-      endHour;
+    nextAvailable[
+      machine.machineId
+    ] = endHour;
   }
 
   return schedule;
@@ -388,11 +526,12 @@ const optimizeSchedule = ({
     );
   }
 
-  const sortedOrders = [...orders].sort(
-    (a, b) =>
-      getOrderUrgency(b) -
-      getOrderUrgency(a),
-  );
+  const sortedOrders =
+    [...orders].sort(
+      (a, b) =>
+        getOrderUrgency(b) -
+        getOrderUrgency(a),
+    );
 
   let bestSchedule = null;
   let bestScore = Infinity;
@@ -412,7 +551,8 @@ const optimizeSchedule = ({
     ) {
       const metrics =
         calculateMetrics({
-          schedule: currentSchedule,
+          schedule:
+            currentSchedule,
           machines,
           tariffs,
         });
@@ -420,7 +560,9 @@ const optimizeSchedule = ({
       const totalDeadlineMiss =
         currentSchedule.reduce(
           (sum, item) =>
-            sum + item.deadlineMiss,
+            sum +
+            (item.deadlineMiss ||
+              0),
           0,
         );
 
@@ -432,7 +574,8 @@ const optimizeSchedule = ({
           : 1;
 
       const normalizedPeak =
-        baselineMetrics.peakDemand > 0
+        baselineMetrics.peakDemand >
+        0
           ? metrics.peakDemand /
             baselineMetrics.peakDemand
           : 1;
@@ -440,9 +583,9 @@ const optimizeSchedule = ({
       /*
        * Lower score is better.
        *
-       * Energy cost      = 40%
-       * Peak demand      = 60%
-       * Deadline misses  = very large penalty
+       * Energy cost = 40%
+       * Peak demand = 60%
+       * Deadline misses = very large penalty
        */
       const score =
         normalizedEnergy *
@@ -470,34 +613,24 @@ const optimizeSchedule = ({
       sortedOrders[orderIndex];
 
     const compatibleMachines =
-      machines.filter((machine) =>
-        isCompatibleMachine(
-          order,
-          machine,
-        ),
+      machines.filter(
+        (machine) =>
+          isCompatibleMachine(
+            order,
+            machine,
+          ),
       );
 
     /*
-     * IMPORTANT MACHINE-DOWNTIME FIX
+     * MACHINE-DOWNTIME BEHAVIOR
      *
-     * If the preferred machine type is
-     * unavailable, DO NOT throw an error.
+     * If no compatible machine remains,
+     * evaluate all machines.
      *
-     * Instead, allow the optimizer to
-     * evaluate all remaining machines.
-     *
-     * Example:
-     *
-     * ORD-002 requires PRESS
-     * PRESS-01 is down
-     * No PRESS machine remains
-     *
-     * The optimizer can now try:
-     * CNC-01
-     * CNC-02
-     * LASER-01
-     *
-     * and select the best feasible option.
+     * The Machine Downtime scenario
+     * separately protects incompatible
+     * orders by filtering them before
+     * calling the optimizer.
      */
     const candidateMachines =
       compatibleMachines.length > 0
@@ -506,7 +639,9 @@ const optimizeSchedule = ({
 
     for (const machine of candidateMachines) {
       const machineEnd =
-        getMachineEndHour(machine);
+        getMachineEndHour(
+          machine,
+        );
 
       const earliestStart =
         Math.max(
@@ -522,8 +657,8 @@ const optimizeSchedule = ({
         order.processingTimeHours;
 
       /*
-       * If this machine cannot fit the
-       * complete order, skip it.
+       * If this machine cannot fit
+       * the complete order, skip it.
        */
       if (
         latestStart <
@@ -540,12 +675,29 @@ const optimizeSchedule = ({
           Math.ceil(
             earliestStart,
           );
-        startHour <= latestStart;
+        startHour <=
+        latestStart;
         startHour += 1
       ) {
         const endHour =
           startHour +
           order.processingTimeHours;
+
+        /*
+         * MACHINE MAINTENANCE CONSTRAINT
+         *
+         * A production order cannot overlap
+         * the maintenance window.
+         */
+        if (
+          overlapsMaintenance(
+            machine,
+            startHour,
+            endHour,
+          )
+        ) {
+          continue;
+        }
 
         const deadlineMiss =
           Math.max(
@@ -635,12 +787,15 @@ const optimizeSchedule = ({
    * Sort result back to original
    * order sequence.
    */
-  const orderIndexMap = new Map(
-    orders.map((order, index) => [
-      order.orderId,
-      index,
-    ]),
-  );
+  const orderIndexMap =
+    new Map(
+      orders.map(
+        (order, index) => [
+          order.orderId,
+          index,
+        ],
+      ),
+    );
 
   bestSchedule.sort(
     (a, b) =>
@@ -675,7 +830,8 @@ const runOptimization = ({
    */
   const baselineMetrics =
     calculateMetrics({
-      schedule: baselineSchedule,
+      schedule:
+        baselineSchedule,
       machines,
       tariffs,
     });
